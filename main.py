@@ -1,71 +1,82 @@
+import logging
+import random
+import sqlite3
 from telegram import Update
-from telegram.ext import (
-    Application,
-    MessageHandler,
-    ContextTypes,
-    filters
+from telegram.ext import Application, CommandHandler, MessageHandler, filters, ContextTypes
+
+import os
+TOKEN = os.getenv("8828158985:AAGVLBXpKshC1f2NtbICPBhdvVoGb1kf9g0")
+
+# دیتابیس ساده
+conn = sqlite3.connect("game.db", check_same_thread=False)
+cur = conn.cursor()
+
+cur.execute("""
+CREATE TABLE IF NOT EXISTS users (
+    user_id INTEGER PRIMARY KEY,
+    level INTEGER DEFAULT 1,
+    xp INTEGER DEFAULT 0
 )
+""")
+conn.commit()
 
-TOKEN = "8866385288:AAHQnytiD_amMgqLKpcW12oL3Sqf3UAaXSc"
-CHANNEL_ID = "@WarHistoryX"
+def add_xp(user_id, amount=10):
+    cur.execute("SELECT level, xp FROM users WHERE user_id=?", (user_id,))
+    row = cur.fetchone()
 
+    if not row:
+        cur.execute("INSERT INTO users (user_id, level, xp) VALUES (?, 1, 0)", (user_id,))
+        level, xp = 1, 0
+    else:
+        level, xp = row
 
-async def publish(update: Update, context: ContextTypes.DEFAULT_TYPE):
-    msg = update.message
+    xp += amount
 
-    if not msg:
-        return
+    # لول آپ ساده
+    if xp >= 100:
+        level += 1
+        xp = 0
 
-    # متن
-    if msg.text:
-        await context.bot.send_message(
-            CHANNEL_ID,
-            msg.text
-        )
+    cur.execute("UPDATE users SET level=?, xp=? WHERE user_id=?", (level, xp, user_id))
+    conn.commit()
 
-    # عکس
-    elif msg.photo:
-        await context.bot.send_photo(
-            CHANNEL_ID,
-            msg.photo[-1].file_id,
-            caption=msg.caption or ""
-        )
-
-    # ویدیو
-    elif msg.video:
-        await context.bot.send_video(
-            CHANNEL_ID,
-            msg.video.file_id,
-            caption=msg.caption or ""
-        )
-
-    # فایل
-    elif msg.document:
-        await context.bot.send_document(
-            CHANNEL_ID,
-            msg.document.file_id,
-            caption=msg.caption or ""
-        )
-
-    # ویس
-    elif msg.voice:
-        await context.bot.send_voice(
-            CHANNEL_ID,
-            msg.voice.file_id
-        )
-
-    # استیکر
-    elif msg.sticker:
-        await context.bot.send_sticker(
-            CHANNEL_ID,
-            msg.sticker.file_id
-        )
+    return level, xp
 
 
-app = Application.builder().token(TOKEN).build()
+async def start(update: Update, context: ContextTypes.DEFAULT_TYPE):
+    await update.message.reply_text("ربات فعال شد. عکس بفرست تا لول آپ بگیری")
 
-app.add_handler(
-    MessageHandler(filters.ALL, publish)
-)
 
-app.run_polling()
+async def handle_photo(update: Update, context: ContextTypes.DEFAULT_TYPE):
+    user = update.message.from_user
+
+    level, xp = add_xp(user.id, amount=random.randint(5, 20))
+
+    captions = [
+        "عکس رندوم ",
+        "آپلود شد!",
+        "سیستم ثبت کرد 📸",
+        "عکس دریافت شد"
+    ]
+
+    text = random.choice(captions)
+
+    await update.message.reply_photo(
+        photo=update.message.photo[-1].file_id,
+        caption=f"{text}\nLevel: {level} | XP: {xp}/100"
+    )
+
+
+def main():
+    logging.basicConfig(level=logging.INFO)
+
+    app = Application.builder().token(TOKEN).build()
+
+    app.add_handler(CommandHandler("start", start))
+    app.add_handler(MessageHandler(filters.PHOTO, handle_photo))
+
+    app.run_polling()
+
+
+if name == "main":
+    main()
